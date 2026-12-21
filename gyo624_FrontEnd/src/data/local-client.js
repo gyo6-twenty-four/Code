@@ -1,3 +1,4 @@
+import { loadBackendRoster } from "./backend-students.js";
 import { createAccountGateway } from "./firebase-accounts.js";
 import { isRosterRequest, loadFirebaseRoster, mirrorRosterWrite, rosterSchool } from "./firebase-roster.js";
 import { createLocalStore, LocalError } from "./local-store.js";
@@ -85,6 +86,10 @@ export async function request(path, options = {}) {
           const roster = await loadFirebaseRoster(school, year);
           if (roster) await store.mergeSchoolRoster(school.schoolCode, year, roster);
         }
+        // Spring 백엔드(/api/v1/students)가 켜져 있으면 그 명단을 backend:* 학급으로 합칩니다.
+        // 백엔드가 꺼져 있으면 null이 돌아오고 Firebase·브라우저 명단만 사용합니다.
+        const backendRoster = await loadBackendRoster(options.signal);
+        if (backendRoster) await store.applyBackendRoster(profile.id, backendRoster);
       }
       const response = await store.handle(path, {
         ...options,
