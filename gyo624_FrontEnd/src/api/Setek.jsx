@@ -75,13 +75,13 @@ function ListPager({ label, page, totalPages, onPage }) {
   return <nav className="api-pagination" aria-label={label}><button type="button" className="secondary-button" disabled={page <= 1} onClick={() => onPage(page - 1)}>이전 페이지</button><span>{page} / {totalPages}</span><button type="button" className="secondary-button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>다음 페이지</button></nav>
 }
 
-function SourceField({ label, field, value, sources, onChange }) {
+function SourceField({ label, field, value, sources, onChange, children }) {
   const leading = value.length - value.trimStart().length
   const matches = sources
     .filter(source => source.field === field && value.startsWith(source.text, leading + source.start))
     .map(source => ({ ...source, start: leading + source.start }))
     .sort((left, right) => left.start - right.start)
-  if (!matches.length) return <Field label={label} multiline value={value} onChange={onChange} />
+  if (!matches.length) return children ?? <Field label={label} multiline value={value} onChange={onChange} />
 
   const parts = []
   let end = 0
@@ -96,7 +96,74 @@ function SourceField({ label, field, value, sources, onChange }) {
 }
 
 function FieldGroup({ title, hint, fields, values, group, sources, onChange }) {
-  return <section className="api-stack"><h2>{title}</h2>{hint && <p className="dialog-hint">{hint}</p>}{fields.map(([key, label]) => <SourceField key={key} label={label} field={`${group}.${key}`} value={values[key] || ''} sources={sources} onChange={event => onChange(key, event.target.value)} />)}</section>
+  return <section className="api-stack">{title && <h2>{title}</h2>}{hint && <p className="dialog-hint">{hint}</p>}{fields.map(([key, label]) => <SourceField key={key} label={label} field={`${group}.${key}`} value={values[key] || ''} sources={sources} onChange={event => onChange(key, event.target.value)} />)}</section>
+}
+
+function LessonKeywords({ value, onChange }) {
+  const input = useRef(null)
+  // 마지막 줄도 입력 즉시 저장해, 추가 버튼을 누르지 않고 이동해도 내용이 남는다.
+  const lines = value.split('\n')
+  const draft = lines.at(-1)
+  const keywords = lines.slice(0, -1)
+
+  function add(text) {
+    const items = text.split(/[,，\n]/).map(item => item.trim()).filter(Boolean)
+    if (items.length) onChange([...keywords, ...items, ''].join('\n'))
+    input.current.focus()
+  }
+
+  function handleKey(event) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault()
+      add(draft)
+    } else if (event.key === 'Backspace' && !draft && keywords.length) {
+      event.preventDefault()
+      onChange(keywords.join('\n'))
+    }
+  }
+
+  return <div className="setek-composer">
+    {keywords.length > 0 && <div className="setek-tags" role="group" aria-label="추가한 키워드">
+      {keywords.map((keyword, index) => keyword.trim() && <button key={index} type="button" aria-label={`${keyword} 삭제`} onClick={() => {
+        onChange([...keywords.filter((_, i) => i !== index), draft].join('\n'))
+        input.current.focus()
+      }}>{keyword}<span aria-hidden="true">×</span></button>)}
+    </div>}
+    <textarea ref={input} rows={2} aria-label="수업 활동 키워드" aria-describedby="lesson-keyword-help"
+      placeholder={keywords.length ? '키워드를 더 입력하세요' : '수업 활동을 키워드로 입력하세요. 예) 작품 분석, 모둠 토론, 발표'}
+      value={draft} onKeyDown={handleKey} onChange={event => {
+        const text = event.target.value
+        const separatorAdded = text.includes('\n') || (/[,，]/.test(text) && !/[,，]/.test(draft))
+        if (separatorAdded && !event.nativeEvent.isComposing) add(text)
+        else onChange([...keywords, text].join('\n'))
+      }} />
+    <div className="setek-composer-actions">
+      <span id="lesson-keyword-help">쉼표 또는 Enter로 구분해 주세요.</span>
+      <button type="button" disabled={!draft.trim()} onClick={() => add(draft)} aria-label="키워드 추가">
+        <span aria-hidden="true">+</span> 추가
+      </button>
+    </div>
+  </div>
+}
+
+const lessonDetails = LESSON_FIELDS.filter(([key]) => key !== 'lessonActivities')
+
+function LessonStep({ values, sources, onChange }) {
+  const [expanded, setExpanded] = useState(() => lessonDetails.some(([key]) => values[key]?.trim()))
+  const linked = sources.some(source => lessonDetails.some(([key]) => source.field === `lesson.${key}`))
+  return <section className="api-panel setek-lesson">
+    <h2>수업 활동 키워드</h2>
+    <SourceField label="수업에서 진행한 활동" field="lesson.lessonActivities" value={values.lessonActivities || ''} sources={sources}>
+      <LessonKeywords value={values.lessonActivities || ''} onChange={value => onChange('lessonActivities', value)} />
+    </SourceField>
+    <button type="button" className="setek-detail-toggle" aria-expanded={expanded || linked}
+      onClick={() => setExpanded(!expanded)} disabled={linked}>
+      수업 활동 세부 내용 <span>(선택)</span>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+    </button>
+    {(expanded || linked) && <FieldGroup group="lesson" sources={sources} fields={lessonDetails} values={values} onChange={onChange} />}
+  </section>
 }
 
 export default function Setek({ account, notify, year, school }) {
@@ -442,7 +509,7 @@ export default function Setek({ account, notify, year, school }) {
 
           {step === 'standards' && <section className="api-panel api-stack"><h2>성취기준</h2><p className="dialog-hint">여러 개를 고를 수 있어요. 등록되지 않은 과목은 미등록으로 두고, 활동 내용만으로 다음 단계로 갈 수 있어요.</p>{standardsStatus === 'loading' && <p role="status">성취기준을 불러오고 있어요.</p>}{standardsStatus === 'error' && <div className="api-error" role="alert"><p>{standardsMessage}</p><button type="button" className="secondary-button" onClick={() => setStandardsTick(value => value + 1)}>다시 불러오기</button></div>}{standardsStatus === 'ready' && standards.length === 0 && <p className="dialog-hint">이 과목의 성취기준은 미등록 상태예요. 코드를 임의로 만들어 넣지 않아요.</p>}{visibleStandards.length > 0 && <Field label="성취기준 검색" value={standardQuery} onChange={event => { setStandardQuery(event.target.value); setStandardPage(1) }} />}{standardWindow.items.map(item => <div className="setek-standard" key={item.id}><label className="api-check"><input type="checkbox" checked={form.standardIds.includes(item.id)} onChange={() => toggleStandard(item.id)} /><span><strong>{item.code}</strong>{item.category ? ` · ${item.category}` : ''}{item.archived ? ' · 저장된 기준' : ''}<br />{item.content}</span></label>{item.source && <p className="dialog-hint">출처: {item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.source}</a> : item.source}</p>}</div>)}{visibleStandards.length > 0 && filteredStandards.length === 0 && <p className="dialog-hint">검색 결과가 없어요.</p>}<ListPager label="성취기준 페이지" page={standardWindow.page} totalPages={standardWindow.totalPages} onPage={setStandardPage} /><p className="dialog-hint">선택 {form.standardIds.length}개{standardWindow.total > standardWindow.items.length ? ` · 전체 ${standardWindow.total}개` : ''}</p></section>}
 
-          {step === 'lesson' && <section className="api-panel"><FieldGroup title="수업 활동" hint="실제로 진행한 내용만 적어 주세요. 비워 둔 항목은 생성에 들어가지 않아요." group="lesson" sources={activeSources} fields={LESSON_FIELDS} values={form.lesson} onChange={(key, value) => patchGroup('lesson', key, value)} /></section>}
+          {step === 'lesson' && <LessonStep values={form.lesson} sources={activeSources} onChange={(key, value) => patchGroup('lesson', key, value)} />}
 
           {step === 'growth' && <section className="api-panel api-stack"><div><button type="button" className="text-button" aria-expanded={studentOpen} onClick={() => setStudentOpen(value => !value)}>{studentOpen ? '학생 활동 접기' : '학생 활동 추가'}</button><p className="dialog-hint">학생별 내용이 없어도 수업 활동만으로 초안을 만들 수 있어요.</p></div>{(studentOpen || showsStudentSources) && <><FieldGroup title="학생의 개별 활동" hint="학생 이름, 학번, 연락처, 이메일은 입력하지 마세요. AI에는 활동 내용만 전달됩니다." group="student" sources={activeSources} fields={STUDENT_FIELDS} values={form.student} onChange={(key, value) => patchGroup('student', key, value)} /><div><h2>학생의 학습 특성</h2><p className="dialog-hint">해당하는 키워드를 고르거나, 관찰한 내용을 직접 적을 수 있어요. 키워드만으로는 생성하지 않아요.</p><div className="setek-keywords" role="group" aria-label="학생의 학습 특성">{TRAITS.map(([id, label]) => <button type="button" key={id} className="setek-keyword" aria-pressed={form.traits.includes(id)} onClick={() => toggleTrait(id)}>{label}</button>)}</div></div><SourceField label="학습 특성 메모" field="traits.traitNote" sources={activeSources} value={form.traitNote} onChange={event => patch({ traitNote: event.target.value })} /></>}<FieldGroup title="성장 및 발전" group="growth" sources={activeSources} fields={GROWTH_FIELDS} values={form.growth} onChange={(key, value) => patchGroup('growth', key, value)} /><Field label="교사의 추가 요청" multiline value={form.teacherRequest} onChange={event => patch({ teacherRequest: event.target.value })} /><div><h2>희망 분량</h2><p className="dialog-hint">{plan.unit === 'bytes' ? '바이트는 한글 1자 3바이트, 영문·숫자·엔터 1바이트입니다.' : '글자 수는 한글, 영문, 숫자, 공백, 문장부호를 모두 포함합니다. 나이스 입력란은 바이트로, 한글 1자는 3바이트, 영문·숫자·엔터는 1바이트입니다.'} 고등학교 과목별 세특의 공식 상한은 500자이고, 1·2학년 공통과목은 1·2를 합산합니다. 학교급 상한은 관리자가 바꿀 수 있어요.{policy.note ? ` ${policy.note}` : ''}</p><div className="setek-keywords" role="group" aria-label="희망 분량">{lengthPresets(plan.unit).map(value => <button type="button" key={value} className="setek-keyword" aria-pressed={form.lengthMode === String(value)} disabled={plan.cap > 0 && value > plan.cap} onClick={() => patch({ lengthMode: String(value) })}>{value}{plan.unitLabel}</button>)}<button type="button" className="setek-keyword" aria-pressed={form.lengthMode === 'custom'} onClick={() => patch({ lengthMode: 'custom' })}>직접 입력</button></div>{form.lengthMode === 'custom' && <Field label={plan.unit === 'bytes' ? '직접 입력 바이트' : '직접 입력 글자 수'} type="number" min={plan.bounds.min} max={plan.cap > 0 ? Math.min(plan.cap, plan.bounds.max) : plan.bounds.max} value={form.customLength} onChange={event => patch({ customLength: event.target.value })} />}</div></section>}
 
