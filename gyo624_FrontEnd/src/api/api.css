@@ -462,6 +462,20 @@ a.primary-button { text-decoration: none; }
 .setek-composer-actions { color: var(--fg-tertiary); font-size: 13px; }
 .setek-composer-actions button { margin-left: auto; background: var(--brand); color: var(--bg-primary); }
 .setek-composer-actions button:disabled { background: var(--line); color: var(--fg-tertiary); cursor: default; }
+.setek-growth h2 { margin-bottom: 4px; }
+.api-panel .setek-growth > p { color: var(--fg-tertiary); font-size: 13px; }
+.setek-growth > div { margin-top: 14px; }
+.setek-growth .setek-source-label { color: var(--fg-secondary); }
+.setek-composer.is-compact {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 16px;
+}
+.setek-composer.is-compact .setek-tags { grid-column: 1 / -1; }
+.setek-composer.is-compact textarea { min-height: 1.6em; min-width: 0; resize: none; }
 .setek-detail-toggle {
   display: flex;
   align-items: center;
