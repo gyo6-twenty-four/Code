@@ -465,7 +465,21 @@ a.primary-button { text-decoration: none; }
 .setek-growth h2 { margin-bottom: 4px; }
 .api-panel .setek-growth > p { color: var(--fg-tertiary); font-size: 13px; }
 .setek-growth > div { margin-top: 14px; }
-.setek-growth .setek-source-label { color: var(--fg-secondary); }
+.setek-growth .setek-source-label { color: var(--fg-secondary); display: block; margin-bottom: 6px; }
+.setek-keyword-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--brand);
+  background: var(--brand-weak);
+}
+.setek-keyword-source.setek-source-underline { background: #ffe8ea; }
 .setek-composer.is-compact {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;

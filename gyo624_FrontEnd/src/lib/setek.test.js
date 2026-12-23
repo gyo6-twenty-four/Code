@@ -164,6 +164,35 @@ test('목표를 넘긴 초안만 다시 쓰게 한다', () => {
   assert.match(buildUserPrompt(shortened.value), /초안에 없는 활동/)
 })
 
+test('성장 키워드만으로도 생성할 수 있고 항목별 키워드를 한 줄로 전달한다', () => {
+  const form = {
+    ...emptyForm(),
+    curriculumId: '2022',
+    schoolLevel: 'high',
+    subjectId: 'korean',
+    lesson: { ...emptyForm().lesson, lessonActivities: '작품 분석\n모둠 토론\n발표\n' },
+    growth: {
+      ...emptyForm().growth,
+      newKnowledge: '비유법\n서술자의 시점\n',
+      improvement: '근거를 들어 의견 제시',
+    },
+  }
+  assert.equal(generationError({ ...form, lesson: emptyForm().lesson }, { policy: {} }), '')
+  const parsed = validateGenerationPayload(payloadFromForm(form, {
+    curriculum: CURRICULA[0],
+    subject: { name: '국어', subjectType: 'general' },
+    standards: [],
+    policy: {},
+  }))
+  assert.equal(parsed.ok, true)
+  const prompt = buildUserPrompt(parsed.value)
+  assert.match(prompt, /수업에서 진행한 활동: 작품 분석, 모둠 토론, 발표/)
+  assert.match(prompt, /수업을 통해 새롭게 습득한 지식: 비유법, 서술자의 시점/)
+  assert.match(prompt, /이전보다 발전한 부분: 근거를 들어 의견 제시/)
+  assert.equal(prompt.includes('비유법\n서술자의 시점'), false)
+  assert.match(prompt, /키워드에 없는 활동/)
+})
+
 test('세특 초안 규칙은 로그인한 본인만 허용한다', () => {
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8')
   const block = rules.slice(rules.indexOf('match /users/{uid}/setekDrafts/{draftId}'))

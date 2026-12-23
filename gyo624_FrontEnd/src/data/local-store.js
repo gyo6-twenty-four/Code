@@ -623,8 +623,10 @@ export function createLocalStore({
     const studentsIn = classroom => {
       const number = classNumberOf(classroom);
       const grade = Number(classroom.grade);
+      const backendClass = String(classroom.id || '').startsWith('backend:');
       return db.students.filter(student => {
         if (student.classId === classroom.id) return true;
+        if (backendClass) return false;
         const studentNumber = classNumberOf(student);
         const studentGrade = Number(student.grade);
         const studentCode = String(student.schoolCode || '').toUpperCase();

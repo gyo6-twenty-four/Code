@@ -192,6 +192,30 @@ test('짧은 초안을 보강한 뒤에도 원문 입력란과 문자 위치를 
   ])
 })
 
+test('성장 키워드를 항목별 원문 근거로 나눈다', async () => {
+  const first = '비유법'
+  const second = '서술자의 시점'
+  const response = await handleSetekRequest(request({
+    ...payload,
+    includeSources: true,
+    lesson: {},
+    growth: { newKnowledge: `${first}\n${second}\n` },
+  }), deps(async (url, options) => {
+    if (String(url).includes('identitytoolkit')) return jsonResponse({ users: [{ localId: 'teacher-1' }] })
+    const prompt = JSON.parse(options.body).messages[1].content
+    assert.ok(prompt.includes(JSON.stringify([[1, first], [2, second]])))
+    assert.match(prompt, /수업을 통해 새롭게 습득한 지식: 비유법, 서술자의 시점/)
+    const content = JSON.stringify({ sentences: [{ text: '비유와 서술자의 시점을 구분함.', sourceIds: [1, 2] }], notes: [] })
+    return jsonResponse({ choices: [{ message: { content } }] })
+  }))
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.deepEqual(result.sentences[0].sources, [
+    { field: 'growth.newKnowledge', start: 0, text: first },
+    { field: 'growth.newKnowledge', start: first.length + 1, text: second },
+  ])
+})
+
 test('입력에 없는 원문 번호는 근거로 반환하지 않는다', async () => {
   const response = await handleSetekRequest(request({ ...payload, includeSources: true }), deps(async url => {
     if (String(url).includes('identitytoolkit')) return jsonResponse({ users: [{ localId: 'teacher-1' }] })

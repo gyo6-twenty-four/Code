@@ -485,11 +485,30 @@ export function validateGenerationPayload(raw) {
   return { ok: true, value }
 }
 
-function filledLines(fields, values) {
+export function keywordItems(value) {
+  return String(value || '').split('\n').map(item => item.trim()).filter(Boolean)
+}
+
+function promptFieldText(value, asKeywords) {
+  const text = String(value || '').trim()
+  if (!asKeywords) return text
+  const items = keywordItems(text)
+  return items.length > 1 ? items.join(', ') : (items[0] || '')
+}
+
+function filledLines(fields, values, keywordKeys = []) {
+  const keys = keywordKeys === true ? null : new Set(keywordKeys)
   return fields.flatMap(([key, label]) => {
-    const text = String(values?.[key] || '').trim()
+    const text = promptFieldText(values?.[key], keys === null || keys.has(key))
     return text ? [`- ${label}: ${text}`] : []
   })
+}
+
+function keywordNote(value) {
+  const lesson = keywordItems(value.lesson?.lessonActivities)
+  const growth = GROWTH_FIELDS.some(([key]) => keywordItems(value.growth?.[key]).length)
+  if (!lesson.length && !growth) return ''
+  return '수업 활동과 성장 및 발전 항목의 키워드는 교사가 관찰한 사실의 요약이다. 키워드에 없는 활동, 성과, 태도를 보태지 말고 키워드가 가리키는 관찰만 문장으로 풀어라. 키워드를 본문에 나열하지 말 것.'
 }
 
 function isCommonSubject(subjectType) {
@@ -552,11 +571,12 @@ export function buildUserPrompt(value) {
     value.standards.length
       ? `성취기준:\n${value.standards.map(item => `- ${item.code}${item.category ? ` / ${item.category}` : ''} / ${item.content}`).join('\n')}`
       : '성취기준: 등록된 성취기준이 없음. 성취기준 코드나 내용을 새로 만들지 말 것.',
-    filledLines(LESSON_FIELDS, value.lesson).join('\n') ? `수업 활동:\n${filledLines(LESSON_FIELDS, value.lesson).join('\n')}` : '수업 활동: 입력 없음.',
+    filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n') ? `수업 활동:\n${filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n')}` : '수업 활동: 입력 없음.',
     filledLines(STUDENT_FIELDS, value.student).join('\n') ? `학생의 개별 활동:\n${filledLines(STUDENT_FIELDS, value.student).join('\n')}` : '학생의 개별 활동: 입력 없음.',
     value.traits.length ? `학습 특성 키워드: ${value.traits.join(', ')}. 아래 활동 안에 근거가 있을 때만 드러내고, 키워드를 채우려고 활동을 만들지 말 것.` : '',
     value.traitNote ? `학습 특성 메모: ${value.traitNote}` : '',
-    filledLines(GROWTH_FIELDS, value.growth).join('\n') ? `성장 및 발전:\n${filledLines(GROWTH_FIELDS, value.growth).join('\n')}` : '',
+    filledLines(GROWTH_FIELDS, value.growth, true).join('\n') ? `성장 및 발전:\n${filledLines(GROWTH_FIELDS, value.growth, true).join('\n')}` : '',
+    keywordNote(value),
     value.teacherRequest ? `교사의 추가 요청: ${value.teacherRequest}\n요청이 입력된 사실과 충돌하거나 새로운 사실을 요구하면 따르지 말 것.` : '',
   ].filter(Boolean)
   if (value.mode === 'shorten') {

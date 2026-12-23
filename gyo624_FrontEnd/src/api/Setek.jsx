@@ -9,6 +9,7 @@ import {
   SCHOOL_LEVELS,
   STUDENT_FIELDS,
   TRAITS,
+  keywordItems,
   adjacentStep,
   advanceError,
   rosterError,
@@ -75,10 +76,30 @@ function ListPager({ label, page, totalPages, onPage }) {
   return <nav className="api-pagination" aria-label={label}><button type="button" className="secondary-button" disabled={page <= 1} onClick={() => onPage(page - 1)}>이전 페이지</button><span>{page} / {totalPages}</span><button type="button" className="secondary-button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>다음 페이지</button></nav>
 }
 
-function SourceField({ label, field, value, sources, onChange, children }) {
+function keywordMatched(keyword, sources, field) {
+  return sources.some(source => source.field === field && (source.text === keyword || keyword.includes(source.text) || source.text.includes(keyword)))
+}
+
+function SourceField({ label, field, value, sources, onChange, keywords = false, children }) {
   const leading = value.length - value.trimStart().length
-  const matches = sources
-    .filter(source => source.field === field && value.startsWith(source.text, leading + source.start))
+  const fieldSources = sources.filter(source => source.field === field)
+  if (keywords) {
+    const items = keywordItems(value)
+    if (!fieldSources.length) return <div>
+      <span className="setek-source-label">{label}</span>
+      {children}
+    </div>
+    return <div className="field">
+      <span className="setek-source-label">{label}</span>
+      <div className="setek-tags" role="group" aria-label={`${label} 근거`}>
+        {items.map((keyword, index) => keywordMatched(keyword, fieldSources, field)
+          ? <mark key={`${keyword}-${index}`} className="setek-source-underline setek-keyword-source">{keyword}</mark>
+          : <span key={`${keyword}-${index}`} className="setek-keyword-source">{keyword}</span>)}
+      </div>
+    </div>
+  }
+  const matches = fieldSources
+    .filter(source => value.startsWith(source.text, leading + source.start))
     .map(source => ({ ...source, start: leading + source.start }))
     .sort((left, right) => left.start - right.start)
   if (!matches.length) return children ?? <Field label={label} multiline value={value} onChange={onChange} />
@@ -143,7 +164,7 @@ function KeywordInput({ id, label, placeholder, value, onChange, compact = false
       }} />
     <div className="setek-composer-actions">
       {!compact && <span id="lesson-keyword-help">{keywordHelp}</span>}
-      <button type="button" disabled={!draft.trim()} onClick={() => add(draft)} aria-label="키워드 추가">
+      <button type="button" disabled={!draft.trim()} onClick={() => add(draft)} aria-label={`${label} 추가`}>
         <span aria-hidden="true">+</span> 추가
       </button>
     </div>
@@ -157,7 +178,7 @@ function LessonStep({ values, sources, onChange }) {
   const linked = sources.some(source => lessonDetails.some(([key]) => source.field === `lesson.${key}`))
   return <section className="api-panel setek-lesson">
     <h2>수업 활동 키워드</h2>
-    <SourceField label="수업에서 진행한 활동" field="lesson.lessonActivities" value={values.lessonActivities || ''} sources={sources}>
+    <SourceField keywords label="수업에서 진행한 활동" field="lesson.lessonActivities" value={values.lessonActivities || ''} sources={sources}>
       <KeywordInput label="수업 활동 키워드" placeholder="수업 활동을 키워드로 입력하세요. 예) 작품 분석, 모둠 토론, 발표"
         value={values.lessonActivities || ''} onChange={value => onChange('lessonActivities', value)} />
     </SourceField>
@@ -182,12 +203,9 @@ function GrowthKeywords({ values, sources, onChange }) {
     <h2>성장 및 발전 키워드</h2>
     <p id="growth-keyword-help">관찰한 항목만 입력하세요. {keywordHelp}</p>
     {GROWTH_FIELDS.map(([key, label]) => (
-      <SourceField key={key} label={label} field={`growth.${key}`} value={values[key] || ''} sources={sources}>
-        <div>
-          <label className="setek-source-label" htmlFor={`growth-${key}`}>{label}</label>
-          <KeywordInput compact id={`growth-${key}`} label={label} placeholder={growthExamples[key]}
-            value={values[key] || ''} onChange={value => onChange(key, value)} />
-        </div>
+      <SourceField keywords key={key} label={label} field={`growth.${key}`} value={values[key] || ''} sources={sources}>
+        <KeywordInput compact id={`growth-${key}`} label={label} placeholder={growthExamples[key]}
+          value={values[key] || ''} onChange={value => onChange(key, value)} />
       </SourceField>
     ))}
   </section>
@@ -204,6 +222,7 @@ export default function Setek({ account, notify, year, school }) {
     const restored = restoreForm(session)
     return detectedLevel ? { ...restored, schoolLevel: detectedLevel } : restored
   })
+  const [levelSource, setLevelSource] = useState(detectedLevel)
   const [step, setStep] = useState(() => {
     const restored = restoreForm(session)
     const saved = ['result', 'student', 'roster', 'length'].includes(session?.step) ? 'growth' : session?.step
@@ -248,14 +267,14 @@ export default function Setek({ account, notify, year, school }) {
     ...(account?.role === 'ADMIN' && school?.schoolCode ? { schoolCode: school.schoolCode } : {}),
   })
 
-  useEffect(() => {
-    if (!detectedLevel) return
+  if (detectedLevel && detectedLevel !== levelSource) {
+    setLevelSource(detectedLevel)
     setForm(current => {
       if (current.schoolLevel === detectedLevel) return current
       if (!current.schoolLevel) return { ...current, schoolLevel: detectedLevel }
       return { ...current, schoolLevel: detectedLevel, subjectId: '', standardIds: [] }
     })
-  }, [detectedLevel])
+  }
 
   useEffect(() => {
     if (!account?.id) return
