@@ -19,7 +19,7 @@ const PROVIDERS = {
             { role: 'user', content: user },
           ],
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw providerFailure(response.status)
@@ -39,7 +39,7 @@ const PROVIDERS = {
           contents: [{ role: 'user', parts: [{ text: user }] }],
           generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens },
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw providerFailure(response.status)
@@ -65,7 +65,7 @@ const PROVIDERS = {
           system,
           messages: [{ role: 'user', content: user }],
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw providerFailure(response.status)
@@ -182,7 +182,7 @@ const sourceInstructions = `
 
 function inputSentences(value) {
   const segmenter = new Intl.Segmenter('ko', { granularity: 'sentence' })
-  const fields = Object.entries({ lesson: value.lesson, student: value.student, growth: value.growth, traits: { traitNote: value.traitNote } })
+  const fields = Object.entries({ core: value.core, lesson: value.lesson, student: value.student, growth: value.growth, traits: { traitNote: value.traitNote } })
   return fields.flatMap(([group, values]) => Object.entries(values).flatMap(([key, value]) =>
     Array.from(value.matchAll(/[^\n]+/g)).flatMap(line => Array.from(segmenter.segment(line[0])).flatMap(item => {
       const text = item.segment.trim()
@@ -246,7 +246,7 @@ export async function handleSetekRequest(request, { env = {}, fetchImpl = fetch,
     : ''
   const system = originals ? SYSTEM_PROMPT + sourceInstructions : SYSTEM_PROMPT
   const readDraft = output => originals ? readLinkedDraft(output, originals) : splitGeneratedDraft(output)
-  const maxTokens = Math.min(4000, Math.ceil(parsed.value.targetLength * (parsed.value.unit === 'bytes' ? 1.2 : 2.5)) + (originals ? 500 : 200))
+  const maxTokens = Math.min(12000, Math.ceil(parsed.value.targetLength * (parsed.value.unit === 'bytes' ? 1.6 : 3.2)) + (originals ? 900 : 400))
   try {
     const generated = await config.provider.generate({
       apiKey: config.apiKey,

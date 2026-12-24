@@ -20,6 +20,8 @@ import {
   pageWindow,
   generationError,
   lengthPlan,
+  parseGradeLabel,
+  CORE_FIELDS,
   mergeCurricula,
   payloadFromForm,
   textSize,
@@ -29,7 +31,7 @@ import {
   validateSubjectInput,
 } from './setek.js'
 
-const activity = { ...emptyForm(), curriculumId: '2022', schoolLevel: 'high', subjectId: 'math', lesson: { ...emptyForm().lesson, lessonActivities: '이차함수 그래프를 그리고 꼭짓점을 찾았다.' } }
+const activity = { ...emptyForm(), curriculumId: '2022', schoolLevel: 'high', gradeLabel: '고등학교 2학년', subjectId: 'math', subjectName: '수학', lesson: { ...emptyForm().lesson, lessonActivities: '이차함수 그래프를 그리고 꼭짓점을 찾았다.' } }
 
 test('글자 수와 바이트를 공백과 문장부호까지 센다', () => {
   assert.equal(countUnits('가 나.', 'characters'), 4)
@@ -69,15 +71,32 @@ test('학교가 정해져 있으면 학교급 단계를 건너뛰고 담당 과�
 })
 
 test('빈 활동과 키워드만으로는 생성할 수 없다', () => {
-  const form = { ...emptyForm(), curriculumId: '2022', schoolLevel: 'high', traits: ['inquiry'] }
-  assert.match(generationError(form, { policy: {} }), /키워드만으로는/)
+  const form = { ...emptyForm(), curriculumId: '2022', schoolLevel: 'high', gradeLabel: '고등학교 2학년', subjectName: '수학', traits: ['inquiry'] }
+  assert.match(generationError(form, { policy: {} }), /입력해 주세요/)
   assert.equal(advanceError('subject', form, { subjectsStatus: 'ready', subjectCount: 0, subjectsMessage: '2022 개정 교육과정을 선택하면 과목 목록을 불러와요.' }), '2022 개정 교육과정을 선택하면 과목 목록을 불러와요.')
 })
 
 test('분량 상한을 넘으면 생성을 막는다', () => {
-  const form = { ...activity, lengthMode: '700' }
+  const form = { ...activity, lengthMode: 'custom', customLength: '700' }
   assert.match(lengthPlan(form, { unit: 'characters', high: 500 }).message, /500자/)
   assert.equal(lengthPlan(form, { unit: 'characters', high: 0 }).message, '')
+})
+
+test('희망 분량을 500자보다 길게 요청할 수 있다', () => {
+  const form = { ...activity, unit: 'characters', lengthMode: 'custom', customLength: '1500' }
+  assert.equal(lengthPlan(form, { high: 0 }).message, '')
+  assert.equal(lengthPlan(form, { high: 0 }).target, 1500)
+  const parsed = validateGenerationPayload(payloadFromForm(form, {
+    curriculum: CURRICULA[0],
+    subject: { name: '수학', subjectType: 'general' },
+    standards: [],
+    policy: {},
+  }))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.value.targetLength, 1500)
+  assert.match(buildUserPrompt(parsed.value), /1500자/)
+  assert.match(buildUserPrompt(parsed.value), /500자에서 멈추지/)
+  assert.equal(parseGradeLabel('고등학교 2학년'), 'high')
 })
 
 test('생성 요청에서 개인정보와 목록 밖 필드를 뺀다', () => {
@@ -104,7 +123,7 @@ test('생성 요청에서 개인정보와 목록 밖 필드를 뺀다', () => {
   assert.match(buildUserPrompt(withoutStandards.value), /성취기준 코드나 내용을 새로 만들지/)
   assert.match(prompt, /1·2학년/)
   assert.match(prompt, /과목별 세부능력 및 특기사항/)
-  assert.match(prompt, /공식 상한은 500자/)
+  assert.match(prompt, /500자에서 멈추지/)
   assert.match(prompt, /85%에서 100%/)
   assert.match(prompt, /바이트가 아니다/)
   assert.match(SYSTEM_PROMPT, /수행하지 않은 활동/)
@@ -193,10 +212,36 @@ test('성장 키워드만으로도 생성할 수 있고 항목별 키워드를 �
   assert.match(prompt, /키워드에 없는 활동/)
 })
 
+test('핵심 정보 8항목만으로도 생성 요청을 만든다', () => {
+  const form = {
+    ...emptyForm(),
+    gradeLabel: '고등학교 2학년',
+    schoolLevel: 'high',
+    subjectName: '사회',
+    customLength: '1200',
+    core: {
+      ...emptyForm().core,
+      classAttitude: '수업에 적극적으로 참여하고 질문을 자주 함',
+      inquiry: '사회 불평등 문제를 조사하고 통계 자료를 비교함',
+    },
+  }
+  assert.equal(generationError(form, { policy: {} }), '')
+  const parsed = validateGenerationPayload(payloadFromForm(form, { curriculum: CURRICULA[0], standards: [], policy: {} }))
+  assert.equal(parsed.ok, true)
+  const prompt = buildUserPrompt(parsed.value)
+  assert.match(prompt, /학교급 및 학년: 고등학교 2학년/)
+  assert.match(prompt, /과목: 사회/)
+  assert.match(prompt, /수업 태도: 수업에 적극적으로 참여하고 질문을 자주 함/)
+  assert.match(prompt, /실제 탐구 활동 및 결과: 사회 불평등 문제를 조사하고 통계 자료를 비교함/)
+  assert.equal(CORE_FIELDS.length, 6)
+})
+
 test('세특 초안 규칙은 로그인한 본인만 허용한다', () => {
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8')
   const block = rules.slice(rules.indexOf('match /users/{uid}/setekDrafts/{draftId}'))
   assert.match(block, /request\.auth\.uid == uid/)
+  assert.match(block, /gradeLabel/)
+  assert.match(block, /'core'/)
   assert.match(block, /allow read, delete: if signedIn\(\) && request\.auth\.uid == uid/)
   assert.equal(rules.includes("allow read, write: if true"), false)
 })

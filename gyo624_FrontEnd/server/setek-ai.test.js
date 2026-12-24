@@ -139,6 +139,17 @@ test('목표보다 많이 짧으면 입력된 사실만으로 한 번 더 늘린
   assert.equal(body.characterCount > 80, true)
 })
 
+test('긴 희망 분량은 출력 토큰 한도를 늘린다', async () => {
+  let maxTokens = 0
+  const response = await handleSetekRequest(request({ ...payload, targetLength: 1500 }), deps(async (url, options) => {
+    if (String(url).includes('identitytoolkit')) return jsonResponse({ users: [{ localId: 'teacher-1' }] })
+    maxTokens = JSON.parse(options.body).max_completion_tokens
+    return jsonResponse({ choices: [{ message: { content: `${'꼭짓점을 설명함. '.repeat(80)}\n\n교사 확인\n한글 확인` } }] })
+  }))
+  assert.equal(response.status, 200)
+  assert.equal(maxTokens > 4000, true)
+})
+
 test('요청이 많으면 잠시 후 다시 시도하게 한다', async () => {
   const limiter = createRateLimiter({ limit: 1, windowMs: 10000, now: () => 5000 })
   const fetchImpl = async url => String(url).includes('identitytoolkit') ? jsonResponse({ users: [{ localId: 'teacher-1' }] }) : jsonResponse({ choices: [{ message: { content: '설명함.' } }] })

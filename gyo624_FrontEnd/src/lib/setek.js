@@ -55,6 +55,15 @@ export const GROWTH_FIELDS = [
   ['potential', '향후 발전 가능성'],
 ]
 
+export const CORE_FIELDS = [
+  ['classAttitude', '수업 태도', '예: 수업에 적극적으로 참여하고 질문을 자주 함'],
+  ['academicStrength', '학업 역량 및 강점', '예: 자료 분석력과 논리적 사고력이 우수함'],
+  ['presentation', '발표 활동', '예: 근거를 들어 명확하고 설득력 있게 발표함'],
+  ['groupWork', '모둠 활동', '예: 모둠 토론을 주도하고 구성원 의견을 조율함'],
+  ['inquiry', '실제 탐구 활동 및 결과', '예: 사회 불평등 문제를 조사하고 통계 자료를 비교함'],
+  ['growthNote', '성장 및 특기사항', '예: 다양한 관점을 존중하고 협력적으로 문제를 해결함'],
+]
+
 export const STEPS = [
   { id: 'curriculum', label: '교육과정' },
   { id: 'school', label: '학교급' },
@@ -113,9 +122,10 @@ export const SYSTEM_PROMPT = `너는 2026학년도 고등학교 학교생활기�
 입력에 있는 활동, 과정, 변화, 결과를 빠짐없이 문장으로 푼다. 한 문장이나 두 문장으로 요약하고 끝내지 않는다.
 없는 사실을 만들어 분량을 채우지 않는다. 입력된 사실을 모두 써도 목표의 70%에 못 미치면 그 이유를 교사 확인에만 적고, 본문은 확인된 사실로 가능한 한 길게 쓴다.
 글자 수 목표를 같은 숫자의 바이트로 바꾸지 않는다. 목표 500자는 500바이트가 아니다. 한글 1자는 3바이트이므로 한글 500자는 약 1500바이트다. 160자 안쪽이나 500바이트 안쪽에서 멈추지 않는다.
+요청 분량이 500자보다 길면 500자에서 멈추지 않는다. 고등학교 기재 관행의 500자는 참고일 뿐이며, 이번 초안은 교사가 입력한 희망 분량을 따른다.
 한글 1자는 3바이트, 영문·숫자·엔터는 각각 1바이트로 계산한다. 공백과 문장부호도 포함한다. 단위가 글자 수이면 글자 수로 세고, 단위가 바이트일 때만 바이트로 센다. 바이트 상한을 넘었을 때만 사실을 빼서 줄인다. 새 사실을 넣어 문장을 다시 꾸미지 않는다.
 - 창체 자율·자치, 동아리, 진로 특기사항: 각 500자
-- 과목별 세특: 500자. 1·2학년 공통과목은 1·2 합산 500자. 전공실무과목은 학기별 500자
+- 과목별 세특 기재 관행: 500자. 1·2학년 공통과목은 1·2 합산 500자. 전공실무과목은 학기별 500자. 희망 분량이 이와 다르면 희망 분량을 우선한다.
 - 개인별 세특: 500자
 - 행동특성 및 종합의견: 300자
 - 독서활동: 공통 500자, 과목별 250자. 형식은 도서명(저자)만
@@ -152,19 +162,49 @@ export function emptyForm() {
   return {
     classId: '',
     studentId: '',
-    curriculumId: '',
+    curriculumId: '2022',
     schoolLevel: '',
     subjectId: '',
+    subjectName: '',
+    gradeLabel: '',
     standardIds: [],
+    core: blank(CORE_FIELDS),
     lesson: blank(LESSON_FIELDS),
     student: blank(STUDENT_FIELDS),
     traits: [],
     traitNote: '',
     growth: blank(GROWTH_FIELDS),
     teacherRequest: '',
-    lengthMode: '500',
-    customLength: '',
+    lengthMode: 'custom',
+    customLength: '500',
+    unit: 'characters',
   }
+}
+
+export function parseGradeLabel(value) {
+  const text = String(value || '')
+  if (/고등/.test(text)) return 'high'
+  if (/중학/.test(text)) return 'middle'
+  if (/초등/.test(text)) return 'elementary'
+  return ''
+}
+
+export function resolvedSchoolLevel(form, fallback = '') {
+  return parseGradeLabel(form?.gradeLabel) || form?.schoolLevel || fallback || ''
+}
+
+export function coreFromLegacy(form = {}) {
+  const core = blank(CORE_FIELDS)
+  const lesson = form.lesson || {}
+  const student = form.student || {}
+  const growth = form.growth || {}
+  core.classAttitude = String(form.core?.classAttitude || lesson.practiceAssessment || '').trim()
+  core.academicStrength = String(form.core?.academicStrength || student.skillsKnowledge || form.traitNote || '').trim()
+  core.presentation = String(form.core?.presentation || lesson.presentationDiscussion || '').trim()
+  core.groupWork = String(form.core?.groupWork || student.collaboration || '').trim()
+  core.inquiry = String(form.core?.inquiry || lesson.projectTopic || lesson.lessonActivities || lesson.assignments || '').trim()
+  core.growthNote = String(form.core?.growthNote || [growth.newKnowledge, growth.improvement, growth.furtherInquiry, growth.potential].filter(Boolean).join(' ') || '').trim()
+  return core
 }
 
 export function emptyPolicy() {
@@ -221,7 +261,7 @@ export function lengthPresets(unit) {
 }
 
 export function lengthBounds(unit) {
-  return unit === 'bytes' ? { min: 50, max: 6000 } : { min: 50, max: 2000 }
+  return unit === 'bytes' ? { min: 50, max: 9000 } : { min: 50, max: 3000 }
 }
 
 export function normalizePolicy(value) {
@@ -242,9 +282,12 @@ export function resolveTargetLength(form) {
 }
 
 export function lengthPlan(form, policy = {}) {
-  const unit = policy?.unit === 'bytes' ? 'bytes' : 'characters'
+  const unit = form?.unit === 'bytes' || form?.unit === 'characters'
+    ? form.unit
+    : (policy?.unit === 'bytes' ? 'bytes' : 'characters')
   const bounds = lengthBounds(unit)
-  const cap = Number(policy?.[form?.schoolLevel]) || 0
+  const schoolLevel = resolvedSchoolLevel(form)
+  const cap = Number(policy?.[schoolLevel]) || 0
   const target = resolveTargetLength(form)
   const unitLabel = unit === 'bytes' ? '바이트' : '자'
   if (!target) return { unit, target: 0, cap, unitLabel, bounds, message: '희망 분량을 입력해 주세요.' }
@@ -256,6 +299,7 @@ export function lengthPlan(form, policy = {}) {
 
 export function activitySummary(form) {
   const texts = [
+    ...Object.values(form?.core || {}),
     ...Object.values(form?.lesson || {}),
     ...Object.values(form?.student || {}),
     ...Object.values(form?.growth || {}),
@@ -285,7 +329,10 @@ export function advanceError(step, form, meta = {}) {
 export function generationError(form, meta = {}) {
   const length = lengthPlan(form, meta.policy)
   if (length.message) return length.message
-  if (!activitySummary(form).enough) return '수업, 학생 활동, 성장 내용 중 하나를 입력해 주세요. 특성 키워드만으로는 생성할 수 없어요.'
+  if (!String(form?.gradeLabel || '').trim() && !form?.schoolLevel) return '학교급 및 학년을 입력해 주세요.'
+  if (!resolvedSchoolLevel(form) || !SCHOOL_LEVELS.some(item => item.id === resolvedSchoolLevel(form))) return '학교급 및 학년에 중학교 또는 고등학교를 적어 주세요.'
+  if (!String(form?.subjectName || '').trim() && !form?.subjectId) return '교과목을 입력해 주세요.'
+  if (!activitySummary(form).enough) return '수업 태도, 학업 역량, 발표, 모둠, 탐구, 성장 내용 중 하나를 입력해 주세요.'
   if (meta.standardsStatus === 'loading') return '성취기준을 불러오는 중이에요.'
   return ''
 }
@@ -428,6 +475,10 @@ export function validateGenerationPayload(raw) {
   if (!Number.isInteger(targetLength) || targetLength < bounds.min || targetLength > bounds.max) {
     return { ok: false, message: `분량은 ${bounds.min}에서 ${bounds.max} 사이로 입력해 주세요.` }
   }
+  const gradeLabel = readText(raw.gradeLabel, 40, '학교급 및 학년')
+  if (gradeLabel.error) return { ok: false, message: gradeLabel.error }
+  const core = readGroup(raw.core, CORE_FIELDS, 2000)
+  if (core.error) return { ok: false, message: core.error }
   const lesson = readGroup(raw.lesson, LESSON_FIELDS, 2000)
   if (lesson.error) return { ok: false, message: lesson.error }
   const student = readGroup(raw.student, STUDENT_FIELDS, 2000)
@@ -466,9 +517,11 @@ export function validateGenerationPayload(raw) {
     curriculumName: curriculum.text,
     curriculumYear: Number.isInteger(year) ? year : 0,
     schoolLevel: raw.schoolLevel,
+    gradeLabel: gradeLabel.text,
     subjectName: subject.text,
     subjectType: subjectType.text,
     standards,
+    core: core.value,
     lesson: lesson.value,
     student: student.value,
     growth: growth.value,
@@ -548,8 +601,8 @@ function practicalLine(value) {
 
 function lengthLine(value) {
   const official = value.schoolLevel === 'high'
-    ? '고등학교 과목별 세부능력 및 특기사항의 공식 상한은 500자다. 1·2학년 공통과목은 위의 합산 규칙을 따르고, 전공실무과목은 학기별 500자다.'
-    : '이 학교급에는 고등학교 500자 상한을 적용하지 말 것.'
+    ? `고등학교 기재 관행은 500자다. 이번 요청의 희망 분량은 ${value.targetLength}${value.unit === 'bytes' ? '바이트' : '자'}이므로 500자에서 멈추지 말고 희망 분량에 맞출 것. 1·2학년 공통과목 합산과 전공실무 학기 확인은 교사 확인에만 적을 것.`
+    : '이 학교급에는 고등학교 500자 관행을 적용하지 말 것. 희망 분량에 맞출 것.'
   const floor = Math.ceil(value.targetLength * 0.85)
   const measure = value.unit === 'bytes'
     ? `목표 분량: ${value.targetLength}바이트. 이 숫자는 바이트다. 한글 1자는 3바이트, 영문·숫자·엔터는 각각 1바이트다. 공백과 문장부호도 포함한다. 본문은 ${floor}바이트에서 ${value.targetLength}바이트 사이로 쓸 것.`
@@ -561,6 +614,7 @@ export function buildUserPrompt(value) {
   const lines = [
     '항목: 과목별 세부능력 및 특기사항',
     `학년: ${gradeLine(value)}`,
+    value.gradeLabel ? `학교급 및 학년: ${value.gradeLabel}` : '',
     `교육과정: ${value.curriculumName}${value.curriculumYear ? ` (${value.curriculumYear})` : ''}`,
     `학교급: ${schoolLevelLabel(value.schoolLevel)}`,
     `과목: ${value.subjectName}`,
@@ -571,8 +625,9 @@ export function buildUserPrompt(value) {
     value.standards.length
       ? `성취기준:\n${value.standards.map(item => `- ${item.code}${item.category ? ` / ${item.category}` : ''} / ${item.content}`).join('\n')}`
       : '성취기준: 등록된 성취기준이 없음. 성취기준 코드나 내용을 새로 만들지 말 것.',
-    filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n') ? `수업 활동:\n${filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n')}` : '수업 활동: 입력 없음.',
-    filledLines(STUDENT_FIELDS, value.student).join('\n') ? `학생의 개별 활동:\n${filledLines(STUDENT_FIELDS, value.student).join('\n')}` : '학생의 개별 활동: 입력 없음.',
+    filledLines(CORE_FIELDS, value.core).join('\n') ? `세특 핵심 정보:\n${filledLines(CORE_FIELDS, value.core).join('\n')}` : '',
+    filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n') ? `수업 활동:\n${filledLines(LESSON_FIELDS, value.lesson, ['lessonActivities']).join('\n')}` : (filledLines(CORE_FIELDS, value.core).join('\n') ? '' : '수업 활동: 입력 없음.'),
+    filledLines(STUDENT_FIELDS, value.student).join('\n') ? `학생의 개별 활동:\n${filledLines(STUDENT_FIELDS, value.student).join('\n')}` : (filledLines(CORE_FIELDS, value.core).join('\n') ? '' : '학생의 개별 활동: 입력 없음.'),
     value.traits.length ? `학습 특성 키워드: ${value.traits.join(', ')}. 아래 활동 안에 근거가 있을 때만 드러내고, 키워드를 채우려고 활동을 만들지 말 것.` : '',
     value.traitNote ? `학습 특성 메모: ${value.traitNote}` : '',
     filledLines(GROWTH_FIELDS, value.growth, true).join('\n') ? `성장 및 발전:\n${filledLines(GROWTH_FIELDS, value.growth, true).join('\n')}` : '',
@@ -591,18 +646,22 @@ export function buildUserPrompt(value) {
 
 export function payloadFromForm(form, context, { mode = 'draft', previousContent = '' } = {}) {
   const plan = lengthPlan(form, context.policy)
+  const schoolLevel = resolvedSchoolLevel(form)
+  const subjectName = String(form.subjectName || context.subject?.name || '').trim()
   return {
     mode,
-    curriculumName: context.curriculum?.name || '',
-    curriculumYear: context.curriculum?.year || 0,
-    schoolLevel: form.schoolLevel,
-    subjectName: context.subject?.name || '',
+    curriculumName: context.curriculum?.name || '2022 개정 교육과정',
+    curriculumYear: context.curriculum?.year || 2022,
+    schoolLevel,
+    gradeLabel: String(form.gradeLabel || '').trim(),
+    subjectName,
     subjectType: subjectTypeLabel(context.subject?.subjectType),
     standards: (context.standards || []).filter(item => (form.standardIds || []).includes(item.id)).map(item => ({
       code: item.code || '',
       category: item.category || '',
       content: item.content || '',
     })),
+    core: { ...blank(CORE_FIELDS), ...(form.core || {}) },
     lesson: form.lesson,
     student: form.student,
     growth: form.growth,
@@ -638,13 +697,15 @@ export function toDraftRecord(form, context, previous = {}) {
   return {
     classId: String(form.classId || ''),
     studentId: String(form.studentId || ''),
-    curriculumId: form.curriculumId,
-    curriculumName: context.curriculum?.name || previous.curriculumName || '',
-    curriculumYear: Number(context.curriculum?.year || previous.curriculumYear || 0),
-    schoolLevel: form.schoolLevel,
-    subjectId: form.subjectId,
-    subjectName: context.subject?.name || previous.subjectName || '',
+    curriculumId: form.curriculumId || '2022',
+    curriculumName: context.curriculum?.name || previous.curriculumName || '2022 개정 교육과정',
+    curriculumYear: Number(context.curriculum?.year || previous.curriculumYear || 2022),
+    schoolLevel: resolvedSchoolLevel(form) || previous.schoolLevel || '',
+    gradeLabel: String(form.gradeLabel || previous.gradeLabel || ''),
+    subjectId: form.subjectId || previous.subjectId || (form.subjectName ? `name:${form.subjectName}` : ''),
+    subjectName: String(form.subjectName || context.subject?.name || previous.subjectName || ''),
     subjectType: context.subject?.subjectType || previous.subjectType || '',
+    core: { ...blank(CORE_FIELDS), ...(form.core || {}) },
     selectedStandards: (context.standards || []).filter(item => form.standardIds.includes(item.id)).map(item => ({
       id: String(item.id || ''),
       code: String(item.code || ''),
@@ -659,8 +720,8 @@ export function toDraftRecord(form, context, previous = {}) {
     traits: [...(form.traits || [])],
     traitNote: String(form.traitNote || ''),
     teacherRequest: String(form.teacherRequest || ''),
-    lengthMode: String(form.lengthMode || '500'),
-    customLength: String(form.customLength || ''),
+    lengthMode: String(form.lengthMode || 'custom'),
+    customLength: String(form.customLength || form.lengthMode || '500'),
     unit: plan.unit,
     targetLength: plan.target >= plan.bounds.min ? plan.target : Number(previous.targetLength) || 500,
     generatedContent: String(context.baseline || ''),
@@ -677,18 +738,22 @@ export function fromDraft(record) {
       ...base,
       classId: record.classId || '',
       studentId: record.studentId || '',
-      curriculumId: record.curriculumId || '',
+      curriculumId: record.curriculumId || '2022',
       schoolLevel: record.schoolLevel || '',
+      gradeLabel: record.gradeLabel || schoolLevelLabel(record.schoolLevel) || '',
       subjectId: record.subjectId || '',
+      subjectName: record.subjectName || '',
       standardIds: (record.selectedStandards || []).map(item => item.id).filter(Boolean),
+      core: coreFromLegacy({ ...record, core: record.core }),
       lesson: { ...base.lesson, ...(record.lesson || {}) },
       student: { ...base.student, ...(record.student || {}) },
       growth: { ...base.growth, ...(record.growth || {}) },
       traits: Array.isArray(record.traits) ? record.traits.filter(item => TRAITS.some(([id]) => id === item)) : [],
       traitNote: record.traitNote || '',
       teacherRequest: record.teacherRequest || '',
-      lengthMode: record.lengthMode || '500',
-      customLength: record.customLength || '',
+      lengthMode: 'custom',
+      customLength: String(record.customLength || record.targetLength || record.lengthMode || '500'),
+      unit: record.unit === 'bytes' ? 'bytes' : 'characters',
     },
     resultText: record.editedContent || record.generatedContent || '',
     baseline: record.generatedContent || '',

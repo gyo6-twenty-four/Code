@@ -514,6 +514,65 @@ a.primary-button { text-decoration: none; }
 .setek-count.is-over { color: #c24141; font-weight: 700; }
 .setek-nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .setek-nav .primary-button, .setek-nav .secondary-button { width: auto; }
+.setek-core { display: grid; gap: 16px; }
+.setek-core-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.setek-core .field > label, .setek-length > label { display: block; margin-bottom: 8px; color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
+.setek-core .field .field-input, .setek-length .field-input {
+  border-radius: 999px;
+  text-align: left;
+  background: var(--bg-primary);
+}
+.setek-core .field textarea.field-input {
+  min-height: 84px;
+  border-radius: 20px;
+  padding: 14px 16px;
+}
+.setek-length-row { display: flex; align-items: center; gap: 10px; }
+.setek-length .field-input { flex: 1; min-height: 48px; padding: 11px 18px; border: 1px solid var(--line); }
+.setek-unit { display: flex; gap: 6px; flex-shrink: 0; }
+.setek-unit button {
+  min-width: 58px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-tertiary);
+  font: inherit;
+  font-weight: 600;
+}
+.setek-unit button[aria-pressed='true'] { background: #eef1f4; color: var(--fg-primary); }
+.setek-generate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: #eef1f4;
+  color: var(--fg-secondary);
+  font: inherit;
+  font-weight: 600;
+}
+.setek-generate:hover:not(:disabled) { background: #e4e8ed; color: var(--fg-primary); }
+.setek-generate:disabled { opacity: .55; cursor: default; }
+.setek-generate-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--fg-secondary);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .setek-core-row, .setek-length-row { grid-template-columns: minmax(0, 1fr); display: grid; }
+  .setek-unit { justify-content: flex-start; }
+}
 @media (min-width: 900px) {
   .app-shell { grid-template-columns: 256px minmax(0, 1fr); }
   .sidebar { padding: 24px 16px 28px; }
